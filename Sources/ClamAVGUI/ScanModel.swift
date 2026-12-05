@@ -58,17 +58,38 @@ final class ScanModel {
     var errorCount = 0
     var skippedDirectories = 0
     var currentFile = ""
+    /// When clamscan started on `currentFile` (from verbose "Scanning …" lines).
+    var currentFileStart: Date?
     var threats: [Threat] = []
+    var errors: [String] = []
     var log: [String] = []
     var summary: [(key: String, value: String)] = []
     var scanStart: Date?
     var filesStart: Date?
     var scanEnd: Date?
+    /// Text report written when a scan finishes or is stopped.
+    var reportURL: URL?
 
     private var process: Process?
     private var token = CancelToken()
     private var inSummary = false
+    /// Keeps the Mac from idle-sleeping while a scan runs.
+    private var sleepActivity: NSObjectProtocol?
+    /// Per-scan folder holding the file list and clamscan's own temp files.
+    private var workDir: URL?
+    private var options: ScanOptions?
     private static let maxLogLines = 5000
+    private static let maxErrors = 20_000
+
+    struct ScanOptions {
+        var archives: Bool
+        var pua: Bool
+        var hidden: Bool
+        var maxFileSizeMB: Int
+        var extra: String
+    }
+
+    init() { Self.removeStaleWorkDirs() }
 
     var progress: Double {
         guard totalFiles > 0 else { return 0 }
@@ -115,15 +136,28 @@ final class ScanModel {
         scanStart = Date()
         let token = CancelToken()
         self.token = token
+        sleepActivity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiated, .idleSystemSleepDisabled],
+            reason: "Scanning files for viruses")
 
-        let defaults = UserDefaults.standard
-        let includeHidden = defaults.object(forKey: SettingsKey.includeHidden) as? Bool ?? true
+        let d = UserDefaults.standard
+        let opts = ScanOptions(
+            archives: d.object(forKey: SettingsKey.scanArchives) as? Bool ?? true,
+            pua: d.bool(forKey: SettingsKey.detectPUA),
+            hidden: d.object(forKey: SettingsKey.includeHidden) as? Bool ?? true,
+            maxFileSizeMB: d.integer(forKey: SettingsKey.maxFileSizeMB),
+            extra: d.string(forKey: SettingsKey.extraArguments) ?? "")
+        options = opts
         let targets = self.targets
-        let listURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("clamav-gui-\(UUID().uuidString).txt")
+        let workDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("clamav-gui-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: workDir.appendingPathComponent("tmp"),
+                                                 withIntermediateDirectories: true)
+        self.workDir = workDir
+        let listURL = workDir.appendingPathComponent("files.txt")
 
         Task.detached(priority: .userInitiated) {
-            let result = Self.enumerate(targets: targets, includeHidden: includeHidden,
+            let result = Self.enumerate(targets: targets, includeHidden: opts.hidden,
                                         listURL: listURL, token: token) { count in
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated { ScanModel.shared.totalFiles = count }
@@ -131,18 +165,14 @@ final class ScanModel {
             }
             await MainActor.run {
                 let model = ScanModel.shared
-                guard !token.isCancelled else {
-                    try? FileManager.default.removeItem(at: listURL)
-                    return
-                }
+                guard !token.isCancelled else { return }
                 model.totalFiles = result.files
                 model.skippedDirectories = result.unreadable
                 if result.files == 0 {
-                    try? FileManager.default.removeItem(at: listURL)
                     model.appendLog("No readable files found in the selected locations.")
                     model.finish(exitCode: 0)
                 } else {
-                    model.runClamscan(clamscan, listURL: listURL, token: token)
+                    model.runClamscan(clamscan, workDir: workDir, token: token)
                 }
             }
         }
@@ -151,11 +181,17 @@ final class ScanModel {
     func cancel() {
         guard phase.isActive else { return }
         token.cancel()
+        let wasRunning = process?.isRunning == true
         process?.terminate()
         phase = .cancelled
         scanEnd = Date()
         currentFile = ""
+        currentFileStart = nil
         appendLog("Scan cancelled.")
+        if totalFiles > 0 { writeReport() }
+        endSleepActivity()
+        // If clamscan is running, its exit handler deletes the work folder; otherwise do it now.
+        if !wasRunning { removeWorkDir() }
     }
 
     private func reset() {
@@ -164,39 +200,62 @@ final class ScanModel {
         errorCount = 0
         skippedDirectories = 0
         currentFile = ""
+        currentFileStart = nil
         threats = []
+        errors = []
         log = []
         summary = []
         inSummary = false
         scanStart = nil
         filesStart = nil
         scanEnd = nil
+        reportURL = nil
         NSApp.dockTile.badgeLabel = nil
     }
 
-    private func arguments(listURL: URL) -> [String] {
-        let d = UserDefaults.standard
-        var args = ["--stdout", "--file-list=\(listURL.path)"]
-        if !(d.object(forKey: SettingsKey.scanArchives) as? Bool ?? true) {
-            args.append("--scan-archive=no")
+    private func endSleepActivity() {
+        if let sleepActivity { ProcessInfo.processInfo.endActivity(sleepActivity) }
+        sleepActivity = nil
+    }
+
+    private func removeWorkDir() {
+        if let workDir { try? FileManager.default.removeItem(at: workDir) }
+        workDir = nil
+    }
+
+    /// Deletes work folders left behind if the app crashed or was force-quit mid-scan.
+    private static func removeStaleWorkDirs() {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory
+        guard let items = try? fm.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil) else { return }
+        for url in items where url.lastPathComponent.hasPrefix("clamav-gui-") {
+            try? fm.removeItem(at: url)
         }
-        if d.bool(forKey: SettingsKey.detectPUA) { args.append("--detect-pua=yes") }
-        let maxMB = d.integer(forKey: SettingsKey.maxFileSizeMB)
-        if maxMB > 0 {
-            args.append("--max-filesize=\(maxMB)M")
-            args.append("--max-scansize=\(max(maxMB * 4, 400))M")
+    }
+
+    private func arguments(workDir: URL) -> [String] {
+        var args = [
+            "--stdout",
+            "--verbose",  // prints "Scanning <path>" before each file, so we can show live progress
+            "--tempdir=\(workDir.appendingPathComponent("tmp").path)",
+            "--file-list=\(workDir.appendingPathComponent("files.txt").path)",
+        ]
+        guard let o = options else { return args }
+        if !o.archives { args.append("--scan-archive=no") }
+        if o.pua { args.append("--detect-pua=yes") }
+        if o.maxFileSizeMB > 0 {
+            args.append("--max-filesize=\(o.maxFileSizeMB)M")
+            args.append("--max-scansize=\(max(o.maxFileSizeMB * 4, 400))M")
         }
-        if let extra = d.string(forKey: SettingsKey.extraArguments) {
-            args += extra.split(separator: " ").map(String.init)
-        }
+        args += o.extra.split(separator: " ").map(String.init)
         return args
     }
 
-    private func runClamscan(_ clamscan: URL, listURL: URL, token: CancelToken) {
+    private func runClamscan(_ clamscan: URL, workDir: URL, token: CancelToken) {
         phase = .loadingDatabase
         let p = Process()
         p.executableURL = clamscan
-        p.arguments = arguments(listURL: listURL)
+        p.arguments = arguments(workDir: workDir)
         let pipe = Pipe()
         p.standardOutput = pipe
         p.standardError = pipe
@@ -214,8 +273,10 @@ final class ScanModel {
         p.terminationHandler = { _ in group.leave() }
         group.notify(queue: .main) {
             MainActor.assumeIsolated {
-                try? FileManager.default.removeItem(at: listURL)
+                // Removes the file list plus any half-extracted archives clamscan left in its tempdir.
+                try? FileManager.default.removeItem(at: workDir)
                 let model = ScanModel.shared
+                if model.workDir == workDir { model.workDir = nil }
                 guard !token.isCancelled else { return }
                 model.finish(exitCode: p.terminationStatus)
             }
@@ -226,6 +287,8 @@ final class ScanModel {
             process = p
         } catch {
             phase = .failed("Could not launch clamscan: \(error.localizedDescription)")
+            endSleepActivity()
+            removeWorkDir()
         }
     }
 
@@ -245,8 +308,21 @@ final class ScanModel {
                 continue
             }
 
+            // Verbose mode announces each file before scanning it. This is the signal that
+            // signatures have loaded, and it lets us show a file that takes minutes (big archives).
+            if trimmed.hasPrefix("Scanning /") {
+                if phase == .loadingDatabase {
+                    phase = .scanning
+                    filesStart = Date()
+                }
+                currentFile = String(trimmed.dropFirst("Scanning ".count))
+                currentFileStart = Date()
+                continue
+            }
+
             // Result lines look like "<path>: <status>". Paths may contain ": ", so split on the last one.
             guard trimmed.hasPrefix("/"), let sep = trimmed.range(of: ": ", options: .backwards) else {
+                if trimmed.localizedCaseInsensitiveContains("error") { recordError(trimmed) }
                 appendLog(trimmed)
                 continue
             }
@@ -257,7 +333,6 @@ final class ScanModel {
                 phase = .scanning
                 filesStart = Date()
             }
-            currentFile = path
 
             if status.hasSuffix(" FOUND") {
                 let sig = String(status.dropLast(" FOUND".count))
@@ -268,6 +343,7 @@ final class ScanModel {
             } else if status.hasSuffix("ERROR") || status.contains("Access denied") || status.contains("Can't") {
                 errorCount += 1
                 scannedFiles += 1
+                recordError(trimmed)
                 appendLog(trimmed)
             } else {
                 // OK, Empty file, Symbolic link, Excluded, etc.
@@ -280,6 +356,7 @@ final class ScanModel {
         process = nil
         scanEnd = Date()
         currentFile = ""
+        currentFileStart = nil
         // clamscan: 0 = clean, 1 = virus found, 2 = some error(s)
         if exitCode == 2 && scannedFiles == 0 {
             let reason = log.last(where: { $0.localizedCaseInsensitiveContains("error") })
@@ -289,12 +366,100 @@ final class ScanModel {
             phase = .finished
             scannedFiles = max(scannedFiles, totalFiles)
         }
+        if totalFiles > 0 { writeReport() }
+        endSleepActivity()
+        removeWorkDir()
         notifyFinished()
     }
 
     private func appendLog(_ line: String) {
         log.append(line)
         if log.count > Self.maxLogLines { log.removeFirst(log.count - Self.maxLogLines) }
+    }
+
+    private func recordError(_ line: String) {
+        if errors.count < Self.maxErrors { errors.append(line) }
+    }
+
+    // MARK: Report
+
+    static var reportsDirectory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("ClamAV GUI/Reports", isDirectory: true)
+    }
+
+    /// Writes (or rewrites, after a threat is quarantined or trashed) a plain-text report of the scan.
+    func writeReport() {
+        guard let scanStart else { return }
+        let fm = FileManager.default
+        let dir = Self.reportsDirectory
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        if reportURL == nil {
+            let f = DateFormatter()
+            f.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+            reportURL = dir.appendingPathComponent("scan-\(f.string(from: scanStart)).txt")
+        }
+        guard let reportURL else { return }
+
+        let dateStyle = Date.FormatStyle(date: .abbreviated, time: .standard)
+        let end = scanEnd ?? Date()
+        let status: String
+        switch phase {
+        case .finished: status = "Completed"
+        case .cancelled: status = "Stopped by user"
+        case .failed(let msg): status = "Failed: \(msg)"
+        default: status = "In progress"
+        }
+        var r: [String] = []
+        r.append("ClamAV GUI scan report")
+        r.append(String(repeating: "=", count: 60))
+        r.append("Status:     \(status)")
+        r.append("Started:    \(scanStart.formatted(dateStyle))")
+        r.append("Ended:      \(end.formatted(dateStyle))")
+        r.append("Duration:   \(formatDuration(end.timeIntervalSince(scanStart)))")
+        if let v = UpdateModel.shared.version {
+            r.append("ClamAV:     engine \(v.engine), signatures \(v.signatureVersion ?? "?")"
+                     + (v.signatureDate.map { " (\($0))" } ?? ""))
+        }
+        if let o = options {
+            r.append("Options:    archives \(o.archives ? "on" : "off"), hidden files \(o.hidden ? "on" : "off"), "
+                     + "PUA \(o.pua ? "on" : "off"), max file size "
+                     + (o.maxFileSizeMB > 0 ? "\(o.maxFileSizeMB) MB" : "default (100 MB)")
+                     + (o.extra.isEmpty ? "" : ", extra: \(o.extra)"))
+        }
+        r.append("")
+        r.append("Locations:")
+        r += targets.map { "  \($0.path)" }
+        r.append("")
+        r.append("Files scanned:       \(scannedFiles.formatted()) of \(totalFiles.formatted())")
+        r.append("Threats found:       \(threats.count)")
+        r.append("Errors:              \(errorCount)")
+        if skippedDirectories > 0 { r.append("Unreadable folders:  \(skippedDirectories)") }
+        r.append("")
+        r.append("THREATS")
+        r.append(String(repeating: "-", count: 60))
+        if threats.isEmpty { r.append("None") }
+        for t in threats {
+            r.append("[\(t.status.rawValue)] \(t.signature)")
+            r.append("    \(t.path)")
+        }
+        if !errors.isEmpty {
+            r.append("")
+            r.append("ERRORS" + (errors.count >= Self.maxErrors ? " (first \(Self.maxErrors))" : ""))
+            r.append(String(repeating: "-", count: 60))
+            r += errors
+        }
+        if !summary.isEmpty {
+            r.append("")
+            r.append("CLAMSCAN SUMMARY")
+            r.append(String(repeating: "-", count: 60))
+            r += summary.map { "\($0.key): \($0.value)" }
+        }
+        do {
+            try (r.joined(separator: "\n") + "\n").write(to: reportURL, atomically: true, encoding: .utf8)
+        } catch {
+            appendLog("Couldn't write report: \(error.localizedDescription)")
+        }
     }
 
     // MARK: Enumeration (background)
@@ -386,6 +551,7 @@ final class ScanModel {
                 presentError("Couldn't quarantine \(src.lastPathComponent)", error)
             }
         }
+        if reportURL != nil { writeReport() }
     }
 
     func trash(_ ids: Set<Threat.ID>) {
@@ -399,6 +565,7 @@ final class ScanModel {
                 presentError("Couldn't move \(url.lastPathComponent) to the Trash", error)
             }
         }
+        if reportURL != nil { writeReport() }
     }
 
     func reveal(_ ids: Set<Threat.ID>) {

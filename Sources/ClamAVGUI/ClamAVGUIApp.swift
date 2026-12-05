@@ -53,6 +53,11 @@ struct ClamAVGUIApp: App {
                     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                     NSWorkspace.shared.open(dir)
                 }
+                Button("Show Scan Reports") {
+                    let dir = ScanModel.reportsDirectory
+                    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    NSWorkspace.shared.open(dir)
+                }
             }
         }
 

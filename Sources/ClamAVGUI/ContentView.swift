@@ -190,11 +190,34 @@ struct ContentView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                Text(scan.currentFile.isEmpty ? " " : scan.currentFile)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                HStack(spacing: 8) {
+                    Text(scan.currentFile.isEmpty ? " " : scan.currentFile)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    // Big archives can take minutes; show that the scan is busy, not stuck.
+                    if let since = scan.currentFileStart, context.date.timeIntervalSince(since) >= 5 {
+                        Text("on this file \(formatDuration(context.date.timeIntervalSince(since)))")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.orange)
+                            .fixedSize()
+                    }
+                }
+
+                if scan.phase.isActive {
+                    Label("Your Mac won't go to sleep until the scan finishes.", systemImage: "moon.zzz")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if let report = scan.reportURL {
+                    HStack(spacing: 10) {
+                        Button("Open Report") { NSWorkspace.shared.open(report) }
+                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([report]) }
+                            .buttonStyle(.link)
+                    }
+                    .controlSize(.small)
+                }
             }
         }
     }
