@@ -1,30 +1,37 @@
 // Fuses a light- and dark-appearance screenshot into ONE window image,
 // split by a slanted "cleave" (Catppuccin-style header art).
 // Usage:
-//   swift scripts/make-pair.swift OUT LIGHT DARK [angleDeg] [centerFrac] [radius] [shadowW] [outScale] [borderPct]
+//   swift scripts/make-pair.swift OUT LIGHT DARK [angleDeg] [centerFrac] [radius] [shadowW] [outScale] [borderPct] [backRRGGBB]
 //   angleDeg    seam tilt from vertical         (default 5)
 //   centerFrac  horizontal midpoint of seam     (default 0.50)
-//   radius      outer corner rounding           (default 0 = sharp)
+//   radius      outer corner rounding           (default 24 — swallows JPEG white chips)
 //   shadowW     px of shading past seam         (default 0 = none)
 //   outScale    output scale vs source pixels   (default 1.0 = lossless)
-//   borderPct   transparent border, % of width per side (default 5)
-// Prints the output size and the width= value to paste in the README.
+//   borderPct   matting border, % of width per side     (default 6)
+//   backRRGGBB  opaque backdrop hex                     (default 1e1e2e, Mocha Base)
+// The backdrop REPLACES transparency: identical rendering on any GitHub
+// theme, corners never read as page-colored holes.
 import AppKit
 import ImageIO
 
 let args = Array(CommandLine.arguments.dropFirst())
 guard args.count >= 3 else {
-    print("usage: make-pair.swift OUT LIGHT DARK [angleDeg=5] [centerFrac=0.50] [radius=0] [shadowW=0] [outScale=1.0] [borderPct=5]")
+    print("usage: make-pair.swift OUT LIGHT DARK [angleDeg=5] [centerFrac=0.50] [radius=24] [shadowW=0] [outScale=1.0] [borderPct=6] [backRRGGBB=1e1e2e]")
     exit(EXIT_FAILURE)
 }
 let out       = args[0]
 let num = { (i: Int, _ def: Double) -> Double in args.count > i ? Double(args[i]) ?? def : def }
 let angleDeg   = num(3, 5)
 let centerFrac = num(4, 0.50)
-let radiusIn   = CGFloat(num(5, 0))
+let radiusIn   = CGFloat(num(5, 24))
 let shadowW    = CGFloat(num(6, 0))
 let outScale   = CGFloat(num(7, 1.0))
-let borderPct  = num(8, 5)
+let borderPct  = num(8, 6)
+let backHexRaw = args.count > 9 ? args[9].lowercased() : "1e1e2e"
+let backHex    = UInt32(backHexRaw, radix: 16) ?? 0x1E1E2E
+let backR = CGFloat((backHex >> 16) & 0xFF) / 255
+let backG = CGFloat((backHex >> 8)  & 0xFF) / 255
+let backB = CGFloat( backHex        & 0xFF) / 255
 
 func loadPixelImage(_ path: String, label: String) -> CGImage {
     guard FileManager.default.fileExists(atPath: path) else {
@@ -72,7 +79,7 @@ darkPoly.addLine(to: CGPoint(x: bottomX, y: 0))
 darkPoly.closeSubpath()
 
 // --- Render ------------------------------------------------------------------
-let border = W * CGFloat(borderPct) / 100      // transparent margin, per side
+let border = W * CGFloat(borderPct) / 100      // matte margin, per side
 let cw = W + border * 2                        // padded working canvas
 let ch = H + border * 2
 let ow = max(1, Int(cw * outScale)), oh = max(1, Int(ch * outScale))
@@ -84,8 +91,12 @@ let ctx = CGContext(data: nil, width: ow, height: oh,
 ctx.setAllowsAntialiasing(true)
 ctx.setShouldAntialias(true)
 ctx.interpolationQuality = .high
+
+// Opaque backdrop first — replaces transparency entirely.
 ctx.scaleBy(x: outScale, y: outScale)
-ctx.translateBy(x: border, y: border)          // clear margins all around
+ctx.setFillColor(CGColor(red: backR, green: backG, blue: backB, alpha: 1))
+ctx.fill(CGRect(x: 0, y: 0, width: cw, height: ch))
+ctx.translateBy(x: border, y: border)
 
 let frame = CGRect(x: 0, y: 0, width: W, height: H)
 let outline = CGPath(roundedRect: frame, cornerWidth: radiusIn, cornerHeight: radiusIn, transform: nil)
@@ -128,8 +139,8 @@ ctx.restoreGState()
 
 ctx.restoreGState()   // rounded-corner clip ends
 
-// Hairline on the outer silhouette (invisible at these settings, harmless).
-ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.10))
+// Hairline separating window from the matte (subtle glassy rim).
+ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.12))
 ctx.setLineWidth(1)
 ctx.addPath(outline)
 ctx.strokePath()
@@ -137,5 +148,5 @@ ctx.strokePath()
 let finalCG = ctx.makeImage()!
 let repOut = NSBitmapImageRep(cgImage: finalCG)
 try repOut.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out))
-print("wrote \(out): \(ow)x\(oh) px (\(Int(border))px border each side) — paste width=\(ow / 2) in the README")
-print("tune:  swift scripts/make-pair.swift OUT L D 5 0.5 0 0 1.0 <borderPct>")
+print("wrote \(out): \(ow)x\(oh) px · matte #\(backHexRaw) · paste width=\(ow / 2) in the README")
+print("tune:  swift scripts/make-pair.swift OUT L D 5 0.5 24 0 1.0 6 <RRGGBB>")
