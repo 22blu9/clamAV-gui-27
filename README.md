@@ -39,7 +39,7 @@ Works from any checkout location; paths below use `~/…` placeholders only.
 scripts/build-app.sh            # builds build/ClamAV GUI.app (universal: Apple Silicon + Intel)
 scripts/build-app.sh --install  # also copies it to /Applications
 ```
-
+<small>(add `setopt interactivecomments` to your .zshrc or .bashrc to use comments in commands) </small>
 For development: `swift run`.
 
 ## Icons
