@@ -7,6 +7,7 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.maxFileSizeMB) private var maxFileSizeMB = 0
     @AppStorage(SettingsKey.extraArguments) private var extraArguments = ""
     @AppStorage(ClamAV.binDirectoryKey) private var binDirectory = ""
+    @AppStorage(AppGlass.preferenceKey) private var glassAppearance = GlassPreference.system.rawValue
 
     var body: some View {
         Form {
@@ -24,6 +25,14 @@ struct SettingsView: View {
                 }
                 TextField("Extra clamscan arguments", text: $extraArguments,
                           prompt: Text("e.g. --exclude-dir=node_modules"))
+            }
+            Section("Appearance") {
+                Picker("Liquid Glass", selection: $glassAppearance) {
+                    ForEach(GlassPreference.allCases, id: \.rawValue) { pref in
+                        Text(pref.label).tag(pref.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
             }
             Section("ClamAV location") {
                 TextField("Folder containing clamscan", text: $binDirectory,

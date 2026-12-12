@@ -27,26 +27,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct ClamAVGUIApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @AppStorage(AppGlass.preferenceKey) private var glassAppearance = GlassPreference.system.rawValue
 
     var body: some Scene {
         Window("ClamAV GUI", id: "main") {
             ContentView()
-                .frame(minWidth: 720, minHeight: 600)
+                .preferredColorScheme(GlassPreference(rawValue: glassAppearance)?.colorScheme)
         }
         .defaultSize(width: 820, height: 700)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("Add Files or Folders…") { ContentView.chooseTargets() }
-                    .keyboardShortcut("o")
+                .keyboardShortcut("o")
             }
             CommandMenu("Scan") {
                 Button("Start Scan") { ScanModel.shared.start() }
-                    .keyboardShortcut("r")
+                .keyboardShortcut("r")
                 Button("Stop Scan") { ScanModel.shared.cancel() }
-                    .keyboardShortcut(".")
+                .keyboardShortcut(".")
                 Divider()
                 Button("Update Virus Signatures") { UpdateModel.shared.update() }
-                    .keyboardShortcut("u", modifiers: [.command, .shift])
+                .keyboardShortcut("u", modifiers: [.command, .shift])
                 Divider()
                 Button("Show Quarantine Folder") {
                     let dir = ScanModel.quarantineDirectory
@@ -63,6 +64,7 @@ struct ClamAVGUIApp: App {
 
         Settings {
             SettingsView()
+                .preferredColorScheme(GlassPreference(rawValue: glassAppearance)?.colorScheme)
         }
     }
 }

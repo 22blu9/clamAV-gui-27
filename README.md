@@ -1,6 +1,7 @@
 # ClamAV GUI
 
-A small native macOS app (SwiftUI) for the free [ClamAV](https://www.clamav.net) antivirus engine. It's a free stand-in for ClamXav.
+A small native macOS app (SwiftUI) for the free [ClamAV](https://www.clamav.net)
+antivirus engine. A free stand-in for ClamXav.
 
 It runs the Homebrew `clamscan` and `freshclam` tools and adds:
 
@@ -12,11 +13,13 @@ It runs the Homebrew `clamscan` and `freshclam` tools and adds:
 - **Threat list** with *Reveal in Finder*, *Quarantine* and *Move to Trash*.
 - **One-click signature updates** (`freshclam`), with the engine and signature version shown in the header.
 - **Options:** scan inside archives, include hidden files, detect PUA (potentially unwanted apps), max file size, and extra `clamscan` arguments.
+- **Liquid Glass chrome.** The header, drop target, chips and buttons ride Apple's newest glass material (macOS 27), with a System/Dark/Light appearance override in Settings.
+- **Layered app icon.** Ships an Icon Composer `.icon` whose layers render live on macOS 27; a flattened `.icns` fallback is generated automatically.
 - **Extras:** a Dock badge with the threat count, a notification when a scan finishes in the background, and the full scan log.
 
 ## Requirements
 
-- macOS 14 Sonoma or later
+- macOS 27 or later
 - ClamAV from Homebrew: `brew install clamav`
 - Xcode or the Command Line Tools, to build the app
 
@@ -28,6 +31,8 @@ cd /opt/homebrew/etc/clamav && cp -n freshclam.conf.sample freshclam.conf && sed
 
 ## Build and install
 
+Works from any checkout location; paths below use `~/…` placeholders only.
+
 ```bash
 scripts/build-app.sh            # builds build/ClamAV GUI.app (universal: Apple Silicon + Intel)
 scripts/build-app.sh --install  # also copies it to /Applications
@@ -35,27 +40,41 @@ scripts/build-app.sh --install  # also copies it to /Applications
 
 For development: `swift run`.
 
+## Icons
+
+| File | Role |
+|---|---|
+| `Resources/AppIcon.icon` | Layered Icon Composer document; copied verbatim into the bundle and rendered live by macOS 27 |
+| `Resources/AppIcon Exports/*.png` | Flat renders from Icon Composer ▸ File ▸ Export; the largest `Default` image seeds `AppIcon.icns` |
+| `scripts/make-icon.swift` | Drawn fallback used only when neither artifact exists |
+
+The bundle always carries the layered icon when found, plus the best-available flattened `.icns` so Launch Services resolves unambiguously.
+
 ## Notes
 
 - **Full Disk Access.** macOS blocks apps from reading protected folders (Mail, Messages, Safari, other apps' containers). To scan those, add *ClamAV GUI* in **System Settings → Privacy & Security → Full Disk Access**. The app tells you when it couldn't read some folders.
 - **Quarantine** moves files to `~/Library/Application Support/ClamAV GUI/Quarantine/` and makes them read-only. `quarantine-log.tsv` in that folder records where each file came from. Open it with **Scan → Show Quarantine Folder**.
 - **Max file size.** ClamAV skips files over 100 MB by default and doesn't tell you. For drives full of downloads (DMGs, ISOs, big zips), set **Settings → Max file size** to `2000`. 2 GB per file is ClamAV's hard limit.
 - **Temp files.** Each scan gets its own temp folder for archives that clamscan unpacks, and the app deletes it when the scan ends or is stopped.
-- **Startup delay.** `clamscan` loads about 3.6 million signatures every time it starts, so every scan has a delay of a few seconds ("Loading virus signatures…") before any files are scanned.
-- **Signing.** The app is ad-hoc signed and only meant to run on this Mac. To run it on another Mac, sign it with your Developer ID.
-- **Automatic updates.** To keep signatures current without opening the app, run `brew services start clamav`. That runs `freshclam` as a background service.
+- **Startup delay.** `clamscan` loads millions of signatures every time it starts, so every scan has a short delay ("Loading virus signatures…") before files are scanned.
+- **Signing.** The app is ad-hoc signed and meant to run on this Mac. To distribute it, sign with your Developer ID.
+- **Automatic updates.** To keep signatures current without opening the app: `brew services start clamav`.
 
 ## Layout
 
 ```
-Package.swift                     Swift package (no .xcodeproj needed)
+Package.swift                      Swift package (no .xcodeproj needed)
 Sources/ClamAVGUI/
-  ClamAVGUIApp.swift              App entry, menus, Dock/Open With handling
-  ContentView.swift               Main window UI
-  SettingsView.swift              Preferences (⌘,)
-  ScanModel.swift                 File counting, clamscan process, output parsing, quarantine
-  UpdateModel.swift               freshclam updates and version info
-  ClamAV.swift                    Finds the tools, line-based pipe reader
-scripts/build-app.sh              Builds the .app bundle (Info.plist, icon, codesign)
-scripts/make-icon.swift           Draws the app icon
+  ClamAVGUIApp.swift               App entry, menus, Dock/Open With handling
+  ContentView.swift                Main window UI
+  SettingsView.swift               Preferences (⌘,) + glass appearance
+  ScanModel.swift                  Enumeration, clamscan pipeline, parsing, quarantine
+  UpdateModel.swift                freshclam updates and version info
+  ClamAV.swift                     Tool locator, pipe reader, cancellation token
+  LiquidGlass.swift                Glass chrome tokens + appearance enum
+scripts/build-app.sh               Bundle assembly (plist, layered icon, codesign)
+scripts/make-icon.swift            Draws the fallback icon
+Resources/
+  AppIcon.icon                     Optional layered icon source
+  AppIcon Exports/                 Optional flat PNG exports
 ```

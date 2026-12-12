@@ -12,13 +12,18 @@ struct ContentView: View {
     @AppStorage(SettingsKey.scanArchives) private var scanArchives = true
     @AppStorage(SettingsKey.detectPUA) private var detectPUA = false
     @AppStorage(SettingsKey.includeHidden) private var includeHidden = true
+    // Observed so the glass chrome re-renders when the tint changes in Settings.
+    @AppStorage(AppGlass.preferenceKey) private var glassAppearance = GlassPreference.system.rawValue
 
     enum ResultsTab: Hashable { case threats, log }
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 12) {
             header
-            Divider()
+                .glassEffect(AppGlass.glass, in: .rect(cornerRadius: 22))
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+
             VStack(alignment: .leading, spacing: 14) {
                 targetsSection
                 optionsRow
@@ -27,6 +32,7 @@ struct ContentView: View {
             }
             .padding(16)
         }
+        .frame(minWidth: 720, minHeight: 600)
         .onAppear { updater.refreshVersion() }
         .sheet(isPresented: $showUpdateLog) { UpdateLogView(updater: updater) }
     }
@@ -38,6 +44,7 @@ struct ContentView: View {
             Image(systemName: "shield.lefthalf.filled")
                 .font(.system(size: 30))
                 .foregroundStyle(.tint)
+                .symbolEffect(.breathe, options: .repeating, isActive: scan.phase.isActive)
             VStack(alignment: .leading, spacing: 2) {
                 Text("ClamAV GUI").font(.title2.bold())
                 Group {
@@ -55,25 +62,31 @@ struct ContentView: View {
                 .foregroundStyle(.secondary)
             }
             Spacer()
-            if let result = updater.lastResult, !updater.isRunning {
-                Label(result, systemImage: updater.lastSucceeded ? "checkmark.circle" : "exclamationmark.triangle")
-                    .font(.caption)
-                    .foregroundStyle(updater.lastSucceeded ? Color.secondary : Color.orange)
-                    .lineLimit(1)
-                    .onTapGesture { showUpdateLog = true }
-                    .help("Click to view the freshclam log")
-            }
-            Button {
-                updater.update()
-                showUpdateLog = true
-            } label: {
-                if updater.isRunning {
-                    HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Updating…") }
-                } else {
-                    Label("Update Signatures", systemImage: "arrow.triangle.2.circlepath")
+            GlassEffectContainer(spacing: 12) {
+                HStack(spacing: 12) {
+                    if let result = updater.lastResult, !updater.isRunning {
+                        Label(result, systemImage: updater.lastSucceeded ? "checkmark.circle" : "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(updater.lastSucceeded ? Color.secondary : Color.orange)
+                            .lineLimit(1)
+                            .onTapGesture { showUpdateLog = true }
+                            .help("Click to view the freshclam log")
+                            .glassEffect()
+                    }
+                    Button {
+                        updater.update()
+                        showUpdateLog = true
+                    } label: {
+                        if updater.isRunning {
+                            HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Updating…") }
+                        } else {
+                            Label("Update Signatures", systemImage: "arrow.triangle.2.circlepath")
+                        }
+                    }
+                    .buttonStyle(.glass)
+                    .disabled(updater.isRunning)
                 }
             }
-            .disabled(updater.isRunning)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -82,7 +95,7 @@ struct ContentView: View {
     // MARK: Targets
 
     private var targetsSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Scan locations").font(.headline)
                 Spacer()
@@ -100,19 +113,17 @@ struct ContentView: View {
                 } label: {
                     Label("Add…", systemImage: "plus")
                 }
+                .buttonStyle(.glass)
                 .disabled(scan.phase.isActive)
             }
 
-            ZStack {
-                RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(isDropTargeted ? Color.accentColor : Color.secondary.opacity(0.3),
-                                  style: StrokeStyle(lineWidth: isDropTargeted ? 2 : 1,
-                                                     dash: scan.targets.isEmpty ? [5] : []))
-                    .background(RoundedRectangle(cornerRadius: 8).fill(.background.secondary))
+            Group {
                 if scan.targets.isEmpty {
-                    VStack(spacing: 4) {
-                        Image(systemName: "tray.and.arrow.down").font(.title2)
+                    VStack(spacing: 6) {
+                        Image(systemName: "tray.and.arrow.down")
+                            .font(.system(size: 24, weight: .medium))
                         Text("Drop files or folders here, or click Add…")
+                            .multilineTextAlignment(.center)
                     }
                     .foregroundStyle(.secondary)
                 } else {
@@ -128,7 +139,14 @@ struct ContentView: View {
                     }
                 }
             }
-            .frame(height: 96)
+            .frame(maxWidth: .infinity, minHeight: 128)
+            .glassEffect(AppGlass.glass, in: .rect(cornerRadius: 20))
+            .overlay(
+                RoundedRectangle(cornerRadius: 20)
+                    .strokeBorder(isDropTargeted ? Color.accentColor : Color.secondary.opacity(0.3),
+                                  style: StrokeStyle(lineWidth: isDropTargeted ? 2 : 1,
+                                                     dash: scan.targets.isEmpty ? [5] : []))
+            )
             .dropDestination(for: URL.self) { urls, _ in
                 guard !scan.phase.isActive else { return false }
                 scan.addTargets(urls.filter(\.isFileURL))
@@ -151,18 +169,19 @@ struct ContentView: View {
                     Label("Stop", systemImage: "stop.fill").frame(minWidth: 90)
                 }
                 .controlSize(.large)
+                .buttonStyle(.glass)
+                .tint(.red)
             } else {
                 Button { scan.start() } label: {
                     Label("Scan", systemImage: "magnifyingglass").frame(minWidth: 90)
                 }
                 .controlSize(.large)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.glassProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(scan.targets.isEmpty || updater.clamscanMissing)
             }
         }
-        .toggleStyle(.checkbox)
-        .disabled(false)
+        .toggleStyle(.switch)
     }
 
     // MARK: Progress
@@ -213,6 +232,7 @@ struct ContentView: View {
                 } else if let report = scan.reportURL {
                     HStack(spacing: 10) {
                         Button("Open Report") { NSWorkspace.shared.open(report) }
+                            .buttonStyle(.glass)
                         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([report]) }
                             .buttonStyle(.link)
                     }
@@ -267,6 +287,8 @@ struct ContentView: View {
                     }
                     Button("Reveal") { scan.reveal(selection) }.disabled(!actionable)
                     Button("Quarantine") { scan.quarantine(selection) }.disabled(!actionable)
+                        .buttonStyle(.glass)
+                        .tint(.orange)
                         .help("Move to ~/Library/Application Support/ClamAV GUI/Quarantine")
                     Button("Move to Trash") { scan.trash(selection) }.disabled(!actionable)
                 } else {
@@ -274,6 +296,7 @@ struct ContentView: View {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(scan.log.joined(separator: "\n"), forType: .string)
                     }
+                    .buttonStyle(.glass)
                     .disabled(scan.log.isEmpty)
                 }
             }
@@ -388,7 +411,7 @@ struct LogView: View {
                 }
                 .padding(8)
             }
-            .background(RoundedRectangle(cornerRadius: 6).fill(.background.secondary))
+            .background(.background.secondary, in: .rect(cornerRadius: 6))
             .onChange(of: lines.count) { _, count in
                 if count > 0 { proxy.scrollTo(count - 1, anchor: .bottom) }
             }
