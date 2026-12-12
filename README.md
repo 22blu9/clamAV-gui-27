@@ -78,3 +78,4 @@ Resources/
   AppIcon.icon                     Optional layered icon source
   AppIcon Exports/                 Optional flat PNG exports
 ```
+App icon made by a human using Icon Composer!
