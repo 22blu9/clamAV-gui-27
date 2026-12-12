@@ -1,7 +1,7 @@
 # ClamAV GUI
 
 A small native macOS app (SwiftUI) for the free [ClamAV](https://www.clamav.net)
-antivirus engine. A free stand-in for ClamXav.
+antivirus engine. A free stand-in for ClamXAV.
 <p align="center">
   <img src="docs/window-pair.webp" alt="ClamAV GUI – light and dark appearance" width="800">
 </p>
