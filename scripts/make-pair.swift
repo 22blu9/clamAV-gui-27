@@ -8,7 +8,7 @@
 //   shadowW     px of shading past seam         (default 0 = none)
 //   outScale    output scale vs source pixels   (default 1.0 = lossless)
 //   borderPct   matting border, % of width per side     (default 6)
-//   backRRGGBB  opaque backdrop hex                     (default 1e1e2e, Mocha Base)
+//   backRRGGBB  opaque backdrop hex                     (default 0d1117, Mocha Base)
 // The backdrop REPLACES transparency: identical rendering on any GitHub
 // theme, corners never read as page-colored holes.
 import AppKit
@@ -16,7 +16,7 @@ import ImageIO
 
 let args = Array(CommandLine.arguments.dropFirst())
 guard args.count >= 3 else {
-    print("usage: make-pair.swift OUT LIGHT DARK [angleDeg=5] [centerFrac=0.50] [radius=24] [shadowW=0] [outScale=1.0] [borderPct=6] [backRRGGBB=1e1e2e]")
+    print("usage: make-pair.swift OUT LIGHT DARK [angleDeg=5] [centerFrac=0.50] [radius=24] [shadowW=0] [outScale=1.0] [borderPct=6] [backRRGGBB=0d1117]")
     exit(EXIT_FAILURE)
 }
 let out       = args[0]
@@ -27,8 +27,8 @@ let radiusIn   = CGFloat(num(5, 24))
 let shadowW    = CGFloat(num(6, 0))
 let outScale   = CGFloat(num(7, 1.0))
 let borderPct  = num(8, 6)
-let backHexRaw = args.count > 9 ? args[9].lowercased() : "1e1e2e"
-let backHex    = UInt32(backHexRaw, radix: 16) ?? 0x1E1E2E
+let backHexRaw = args.count > 9 ? args[9].lowercased() : "0d1117"
+let backHex    = UInt32(backHexRaw, radix: 16) ?? 0x0D1117
 let backR = CGFloat((backHex >> 16) & 0xFF) / 255
 let backG = CGFloat((backHex >> 8)  & 0xFF) / 255
 let backB = CGFloat( backHex        & 0xFF) / 255
