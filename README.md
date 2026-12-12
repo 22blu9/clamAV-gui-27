@@ -2,7 +2,9 @@
 
 A small native macOS app (SwiftUI) for the free [ClamAV](https://www.clamav.net)
 antivirus engine. A free stand-in for ClamXav.
-
+<p align="center">
+  <img src="docs/window-pair.png" alt="ClamAV GUI – light and dark appearance" width="1479">
+</p>
 It runs the Homebrew `clamscan` and `freshclam` tools and adds:
 
 - **Real progress bar.** The app counts the files first, so it can show *scanned X of Y*, the current file, elapsed time and time left. When one file takes a while (a big archive), it shows how long it has spent on that file, so you can tell the scan isn't stuck.
