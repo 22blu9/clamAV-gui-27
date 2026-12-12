@@ -3,7 +3,7 @@
 A small native macOS app (SwiftUI) for the free [ClamAV](https://www.clamav.net)
 antivirus engine. A free stand-in for ClamXAV.
 <p align="center">
-  <img src="docs/window-pair.webp" alt="ClamAV GUI – light and dark appearance" width="600">
+  <img src="docs/window-pair.webp" alt="ClamAV GUI – light and dark appearance" width="1000">
 </p>
 It runs the Homebrew `clamscan` and `freshclam` tools and adds:
 
