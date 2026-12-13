@@ -30,6 +30,13 @@ If you haven't set up ClamAV yet:
 ```bash
 cd /opt/homebrew/etc/clamav && cp -n freshclam.conf.sample freshclam.conf && sed -i '' 's/^Example/#Example/' freshclam.conf && freshclam
 ```
+## Install
+
+```zsh 
+brew trust 22blu9/tap
+brew tap 22blu9/tap
+brew install --cask clamav-gui
+```
 
 ## Build and install
 
