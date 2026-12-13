@@ -27,12 +27,12 @@ It runs the Homebrew `clamscan` and `freshclam` tools and adds:
 
 If you haven't set up ClamAV yet:
 
-```bash
+```sh
 cd /opt/homebrew/etc/clamav && cp -n freshclam.conf.sample freshclam.conf && sed -i '' 's/^Example/#Example/' freshclam.conf && freshclam
 ```
 ## Install
 
-```zsh 
+```sh 
 brew trust 22blu9/tap
 brew tap 22blu9/tap
 brew install --cask clamav-gui
@@ -42,7 +42,7 @@ brew install --cask clamav-gui
 
 Works from any checkout location; paths below use `~/…` placeholders only.
 
-```bash
+```sh
 scripts/build-app.sh            # builds build/ClamAV GUI.app (universal: Apple Silicon + Intel)
 scripts/build-app.sh --install  # also copies it to /Applications
 ```
