@@ -9,7 +9,7 @@
 cask "clamav-gui" do
   arch arm: "arm64", intel: "x86_64"  # informational; dmg ships both
 
-  version "1.2"
+  version "1.1.1"
   sha256 "cb5528e3fa1ac2f2bd25e86f48cb24ed3e2762399f5e71608f900a10557cffb0"
 
   url "https://github.com/22blu9/clamAV-gui-27/releases/download/v#{version}/ClamAV-GUI-#{version}.dmg",
