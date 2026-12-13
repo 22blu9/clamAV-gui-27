@@ -20,7 +20,7 @@ struct ContentView: View {
     var body: some View {
         VStack(spacing: 12) {
             header
-                .glassEffect(AppGlass.glass, in: .rect(cornerRadius: 22))
+                .glassPanel(cornerRadius: 22)
                 .padding(.horizontal, 12)
                 .padding(.top, 10)
 
@@ -44,7 +44,7 @@ struct ContentView: View {
             Image(systemName: "shield.lefthalf.filled")
                 .font(.system(size: 30))
                 .foregroundStyle(.tint)
-                .symbolEffect(.breathe, options: .repeating, isActive: scan.phase.isActive)
+                .adaptiveBreathe(isActive: scan.phase.isActive)
             VStack(alignment: .leading, spacing: 2) {
                 Text("ClamAV GUI").font(.title2.bold())
                 Group {
@@ -62,7 +62,7 @@ struct ContentView: View {
                 .foregroundStyle(.secondary)
             }
             Spacer()
-            GlassEffectContainer(spacing: 12) {
+            glassGroup(spacing: 12) {
                 HStack(spacing: 12) {
                     if let result = updater.lastResult, !updater.isRunning {
                         Label(result, systemImage: updater.lastSucceeded ? "checkmark.circle" : "exclamationmark.triangle")
@@ -71,7 +71,7 @@ struct ContentView: View {
                             .lineLimit(1)
                             .onTapGesture { showUpdateLog = true }
                             .help("Click to view the freshclam log")
-                            .glassEffect()
+                            .glassChip()
                     }
                     Button {
                         updater.update()
@@ -83,7 +83,7 @@ struct ContentView: View {
                             Label("Update Signatures", systemImage: "arrow.triangle.2.circlepath")
                         }
                     }
-                    .buttonStyle(.glass)
+                    .adaptiveGlassButton()
                     .disabled(updater.isRunning)
                 }
             }
@@ -113,7 +113,7 @@ struct ContentView: View {
                 } label: {
                     Label("Add…", systemImage: "plus")
                 }
-                .buttonStyle(.glass)
+                .adaptiveGlassButton()
                 .disabled(scan.phase.isActive)
             }
 
@@ -140,7 +140,7 @@ struct ContentView: View {
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 128)
-            .glassEffect(AppGlass.glass, in: .rect(cornerRadius: 20))
+            .glassPanel(cornerRadius: 20)
             .overlay(
                 RoundedRectangle(cornerRadius: 20)
                     .strokeBorder(isDropTargeted ? Color.accentColor : Color.secondary.opacity(0.3),
@@ -169,14 +169,14 @@ struct ContentView: View {
                     Label("Stop", systemImage: "stop.fill").frame(minWidth: 90)
                 }
                 .controlSize(.large)
-                .buttonStyle(.glass)
+                .adaptiveGlassButton()
                 .tint(.red)
             } else {
                 Button { scan.start() } label: {
                     Label("Scan", systemImage: "magnifyingglass").frame(minWidth: 90)
                 }
                 .controlSize(.large)
-                .buttonStyle(.glassProminent)
+                .adaptiveGlassButton(prominent: true)
                 .keyboardShortcut(.defaultAction)
                 .disabled(scan.targets.isEmpty || updater.clamscanMissing)
             }
@@ -232,7 +232,7 @@ struct ContentView: View {
                 } else if let report = scan.reportURL {
                     HStack(spacing: 10) {
                         Button("Open Report") { NSWorkspace.shared.open(report) }
-                            .buttonStyle(.glass)
+                            .adaptiveGlassButton()
                         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([report]) }
                             .buttonStyle(.link)
                     }
@@ -287,7 +287,7 @@ struct ContentView: View {
                     }
                     Button("Reveal") { scan.reveal(selection) }.disabled(!actionable)
                     Button("Quarantine") { scan.quarantine(selection) }.disabled(!actionable)
-                        .buttonStyle(.glass)
+                        .adaptiveGlassButton()
                         .tint(.orange)
                         .help("Move to ~/Library/Application Support/ClamAV GUI/Quarantine")
                     Button("Move to Trash") { scan.trash(selection) }.disabled(!actionable)
@@ -296,7 +296,7 @@ struct ContentView: View {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(scan.log.joined(separator: "\n"), forType: .string)
                     }
-                    .buttonStyle(.glass)
+                    .adaptiveGlassButton()
                     .disabled(scan.log.isEmpty)
                 }
             }
